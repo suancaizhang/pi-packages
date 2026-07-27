@@ -1,22 +1,24 @@
 /**
- * oh-my-hashline — AST 分块器
+ * oh-my-hashline — AST 分块器 v2
  *
- * 实现 ADR-0007 三层降级：
+ * 三层降级（保持不变）：
  *   1. 函数级 AST（TypeScript/JavaScript）
  *   2. 顶层声明级 AST（容错解析，语法错误时降级）
  *   3. 固定行数（非 TS/JS 文件或 AST 完全不可用时）
  *
- * 使用 TypeScript Compiler API 原生容错解析能力
+ * v2 新增：
+ *   - 返回短 tag（4 hex）
+ *   - chunk 输出附带行号显示格式（LINE:TEXT），供 seen-line guard 使用
  */
 
 import * as ts from "typescript";
-import { hashContent } from "./hash.ts";
+import { hashChunk, computeTag } from "./hash.ts";
 import type { Chunk, ChunkedFile, ChunkGranularity } from "./types.ts";
 
 /** 固定行数分块大小 */
 const FIXED_CHUNK_LINES = 50;
 
-/** 函数级 AST 的最大 chunk 数（超出时降级到顶层声明级，ADR-0007） */
+/** 函数级 AST 的最大 chunk 数（超出时降级到顶层声明级） */
 const MAX_FUNCTION_CHUNKS = 200;
 
 /** TypeScript/JavaScript 文件扩展名 */
@@ -29,16 +31,17 @@ const TS_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".m
  */
 export function chunkFile(filePath: string, content: string): ChunkedFile {
   const ext = getExtension(filePath);
-  const fileHash = hashContent(content);
+  const fileHash = hashChunk(content); // 旧格式兼容用 32 字符 hash
+  const tag = computeTag(content);     // 新格式用 4 hex tag
 
   // 非 TS/JS 文件直接走固定行数
   if (!TS_EXTENSIONS.has(ext)) {
-    return buildFixedLineChunks(filePath, content, fileHash);
+    return buildFixedLineChunks(filePath, content, fileHash, tag);
   }
 
   // 尝试函数级 AST 分块
   try {
-    const result = tryFunctionLevelChunks(filePath, content, fileHash);
+    const result = tryFunctionLevelChunks(filePath, content, fileHash, tag);
     if (result) return result;
   } catch {
     // 降级
@@ -46,42 +49,52 @@ export function chunkFile(filePath: string, content: string): ChunkedFile {
 
   // 降级到顶层声明级（容错解析）
   try {
-    const result = tryTopLevelChunks(filePath, content, fileHash);
+    const result = tryTopLevelChunks(filePath, content, fileHash, tag);
     if (result) return result;
   } catch {
     // 再降级
   }
 
   // 最终降级：固定行数
-  return buildFixedLineChunks(filePath, content, fileHash);
+  return buildFixedLineChunks(filePath, content, fileHash, tag);
 }
 
 /**
- * 尝试函数级 AST 分块
- * 如果函数数量超出上限，返回 undefined 触发降级
+ * 格式化 chunk 行号显示（模拟 omp read 输出的 LINE:TEXT 格式）
+ * 用于 seen-line guard 和工具展示
  */
+export function formatChunkWithLineNumbers(chunk: Chunk, maxLineNumWidth?: number): string {
+  const lines = chunk.content.split("\n");
+  const width = maxLineNumWidth ?? String(chunk.endLine).length;
+  return lines.map((line, i) => {
+    const lineNum = chunk.startLine + i;
+    return `${String(lineNum).padStart(width)}:${line}`;
+  }).join("\n");
+}
+
+// ── 分块实现 ──────────────────────────────────────────────────────────────
+
 function tryFunctionLevelChunks(
   filePath: string,
   content: string,
   fileHash: string,
+  tag: string,
 ): ChunkedFile | undefined {
   const sourceFile = ts.createSourceFile(
     filePath,
     content,
     ts.ScriptTarget.Latest,
-    true, // setParentNodes
+    true,
     getScriptKind(filePath),
   );
 
-  // 检查是否有严重语法错误（容错解析时仍能拿到 AST，但 error 节点多时降级）
   const diagnostics = (sourceFile as unknown as { parseDiagnostics?: ts.Diagnostic[] }).parseDiagnostics;
   const errorCount = diagnostics?.filter(d => d.category === ts.DiagnosticCategory.Error).length ?? 0;
-  if (errorCount > 10) return undefined; // 错误太多，降级
+  if (errorCount > 10) return undefined;
 
   const lines = content.split("\n");
   const chunks: Chunk[] = [];
 
-  // 收集所有函数声明、方法声明、箭头函数（赋值给变量的）
   function visit(node: ts.Node): void {
     if (
       ts.isFunctionDeclaration(node) ||
@@ -97,7 +110,6 @@ function tryFunctionLevelChunks(
       const startLine = start.line + 1;
       const endLine = end.line + 1;
 
-      // 跳过单行小函数（如 arrow functions 作为参数）
       if (endLine - startLine < 2 && !ts.isFunctionDeclaration(node) && !ts.isMethodDeclaration(node)) {
         ts.forEachChild(node, visit);
         return;
@@ -107,27 +119,24 @@ function tryFunctionLevelChunks(
       const symbolName = getSymbolName(node);
 
       chunks.push({
-        hash: hashContent(chunkContent),
+        hash: hashChunk(chunkContent),
         content: chunkContent,
         startLine,
         endLine,
         granularity: "function",
         symbolName,
       });
-      return; // 不递归进函数体（避免嵌套函数重复计入）
+      return;
     }
     ts.forEachChild(node, visit);
   }
 
   ts.forEachChild(sourceFile, visit);
 
-  // 超出最大 chunk 数，降级
   if (chunks.length > MAX_FUNCTION_CHUNKS) return undefined;
-
-  // 如果没有找到任何函数，降级到顶层声明级
   if (chunks.length === 0) return undefined;
 
-  // 补充未被函数覆盖的行（顶层导入、类型声明等）
+  // 补充未被函数覆盖的行
   const covered = new Set<number>();
   for (const c of chunks) {
     for (let i = c.startLine; i <= c.endLine; i++) covered.add(i);
@@ -137,7 +146,7 @@ function tryFunctionLevelChunks(
   for (const group of uncoveredGroups) {
     const chunkContent = lines.slice(group.start - 1, group.end).join("\n");
     chunks.push({
-      hash: hashContent(chunkContent),
+      hash: hashChunk(chunkContent),
       content: chunkContent,
       startLine: group.start,
       endLine: group.end,
@@ -145,19 +154,16 @@ function tryFunctionLevelChunks(
     });
   }
 
-  // 按行号排序
   chunks.sort((a, b) => a.startLine - b.startLine);
 
-  return { filePath, fileHash, chunks, granularity: "function" };
+  return { filePath, fileHash, tag, chunks, granularity: "function" };
 }
 
-/**
- * 顶层声明级分块（容错解析，ADR-0007）
- */
 function tryTopLevelChunks(
   filePath: string,
   content: string,
   fileHash: string,
+  tag: string,
 ): ChunkedFile | undefined {
   const sourceFile = ts.createSourceFile(
     filePath,
@@ -170,7 +176,6 @@ function tryTopLevelChunks(
   const lines = content.split("\n");
   const chunks: Chunk[] = [];
 
-  // 只取顶层 statement
   for (const stmt of sourceFile.statements) {
     const start = sourceFile.getLineAndCharacterOfPosition(stmt.getStart(sourceFile));
     const end = sourceFile.getLineAndCharacterOfPosition(stmt.getEnd());
@@ -180,7 +185,7 @@ function tryTopLevelChunks(
     const symbolName = getTopLevelSymbolName(stmt);
 
     chunks.push({
-      hash: hashContent(chunkContent),
+      hash: hashChunk(chunkContent),
       content: chunkContent,
       startLine,
       endLine,
@@ -191,16 +196,14 @@ function tryTopLevelChunks(
 
   if (chunks.length === 0) return undefined;
 
-  return { filePath, fileHash, chunks, granularity: "toplevel" };
+  return { filePath, fileHash, tag, chunks, granularity: "toplevel" };
 }
 
-/**
- * 固定行数分块（最终降级，ADR-0007）
- */
 function buildFixedLineChunks(
   filePath: string,
   content: string,
   fileHash: string,
+  tag: string,
 ): ChunkedFile {
   const lines = content.split("\n");
   const chunks: Chunk[] = [];
@@ -211,7 +214,7 @@ function buildFixedLineChunks(
     const chunkContent = lines.slice(i, endLine).join("\n");
 
     chunks.push({
-      hash: hashContent(chunkContent),
+      hash: hashChunk(chunkContent),
       content: chunkContent,
       startLine,
       endLine,
@@ -219,10 +222,9 @@ function buildFixedLineChunks(
     });
   }
 
-  // 空文件
   if (chunks.length === 0) {
     chunks.push({
-      hash: hashContent(""),
+      hash: hashChunk(""),
       content: "",
       startLine: 1,
       endLine: 1,
@@ -230,7 +232,7 @@ function buildFixedLineChunks(
     });
   }
 
-  return { filePath, fileHash, chunks, granularity: "fixed-lines" };
+  return { filePath, fileHash, tag, chunks, granularity: "fixed-lines" };
 }
 
 // ── 工具函数 ──────────────────────────────────────────────────────────────
@@ -257,7 +259,6 @@ function getSymbolName(node: ts.Node): string | undefined {
   if (ts.isConstructorDeclaration(node)) return "constructor";
   if (ts.isGetAccessorDeclaration(node) && ts.isIdentifier(node.name)) return `get ${node.name.text}`;
   if (ts.isSetAccessorDeclaration(node) && ts.isIdentifier(node.name)) return `set ${node.name.text}`;
-  // 箭头函数/函数表达式：尝试从变量声明中拿名字
   const parent = node.parent;
   if (parent && ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name)) {
     return parent.name.text;
@@ -282,7 +283,6 @@ function getTopLevelSymbolName(node: ts.Node): string | undefined {
   return undefined;
 }
 
-/** 收集未被函数覆盖的行，返回连续段 */
 function collectUncoveredLines(
   lines: string[],
   covered: Set<number>,
