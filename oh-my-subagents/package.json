@@ -1,0 +1,42 @@
+{
+  "name": "oh-my-subagents",
+  "version": "0.1.0",
+  "description": "Background subagents for pi — spawn autonomous agents on pi, Claude Code, or kiro-cli backends",
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "subagents",
+    "multifarm"
+  ],
+  "files": [
+    "extensions",
+    "src"
+  ],
+  "scripts": {
+    "check": "tsc --noEmit -p .",
+    "prepare": "effect-tsgo patch",
+    "test": "node --test --experimental-strip-types src/manager.test.ts",
+    "test:live": "node --test --experimental-strip-types src/backends/kiro.test.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.216",
+    "effect": "4.0.0-beta.101",
+    "typebox": "^1.1.38"
+  },
+  "devDependencies": {
+    "@effect/tsgo": "^0.24.2",
+    "@types/node": "^22.0.0",
+    "typescript": "^7.0.2"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": ">=0.81",
+    "@earendil-works/pi-tui": ">=0.81"
+  },
+  "pi": {
+    "extensions": [
+      "./extensions"
+    ]
+  }
+}

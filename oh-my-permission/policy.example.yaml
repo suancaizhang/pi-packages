@@ -1,0 +1,48 @@
+# oh-my-permission policy.yaml 示例
+# 放置于 <workspace>/.pi/policy.yaml 或 ~/.pi/policy.yaml
+
+# ── 第一层：强制拒绝（最高优先级，不可穿透）────────────────────────────────
+deny:
+  - description: 禁止访问 SSH 密钥目录
+    condition:
+      pathPattern: "~/.ssh/**"
+    action:
+      type: deny
+      reason: "SSH 密钥目录禁止访问"
+
+  - description: 禁止访问 AWS 凭证
+    condition:
+      pathPattern: "~/.aws/**"
+    action:
+      type: deny
+      reason: "AWS 凭证目录禁止访问"
+
+  - description: 禁止 git push --force
+    condition:
+      commandPrefix: "git push --force"
+    action:
+      type: deny
+      reason: "禁止强制推送"
+
+# ── 第二层：workspace override（日常松紧调整）──────────────────────────────
+workspace:
+  - description: workspace/src 内文件操作降为 P1
+    condition:
+      pathPattern: "src/**"
+    action:
+      type: allow
+      level: P1
+
+  - description: git commit 降为 P1（在受信任项目中）
+    condition:
+      commandPrefix: "git commit"
+    action:
+      type: allow
+      level: P1
+
+  - description: npm install 保持 P2（不升高）
+    condition:
+      commandPrefix: "npm install"
+    action:
+      type: allow
+      level: P2

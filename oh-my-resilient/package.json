@@ -1,0 +1,17 @@
+{
+  "name": "oh-my-resilient",
+  "version": "0.1.0",
+  "description": "Provider-agnostic retry, backoff, and fallback engine for pi agent API calls",
+  "type": "module",
+  "license": "MIT",
+  "keywords": ["pi-package", "resilient", "retry", "backoff", "fallback"],
+  "files": ["src"],
+  "scripts": {
+    "check": "tsc --noEmit -p .",
+    "test": "node --test --experimental-strip-types src/**/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^7.0.2"
+  }
+}

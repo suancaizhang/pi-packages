@@ -1,0 +1,39 @@
+{
+  "name": "oh-my-hashline",
+  "version": "0.1.0",
+  "description": "Pi Hashline 补丁编辑协议 — AST 语义分块、hash 锚点、三级校验、原子应用",
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "hashline",
+    "editing"
+  ],
+  "files": [
+    "extensions",
+    "src"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --experimental-strip-types src/*.test.ts",
+    "pi:dev": "pi --no-extensions -e ./extensions/oh-my-hashline/index.ts",
+    "pi:install-local": "pi install ./ -l"
+  },
+  "dependencies": {
+    "typescript": "^5.8.0"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "^0.81.1",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": ">=0.81"
+  },
+  "pi": {
+    "extensions": [
+      "./extensions"
+    ]
+  }
+}
