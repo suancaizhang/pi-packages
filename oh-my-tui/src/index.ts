@@ -15,12 +15,25 @@ export {
 } from "./theme/index.js";
 
 // Utils
-export { USER_MESSAGE_BULLET, STATUS_BULLET, MESSAGE_INDENT, CHROME_GUTTER } from "./utils/constants.js";
+export {
+  USER_MESSAGE_BULLET,
+  STATUS_BULLET,
+  SYSTEM_MESSAGE_BULLET,
+  ERROR_MESSAGE_BULLET,
+  MESSAGE_INDENT,
+  CHROME_GUTTER,
+} from "./utils/constants.js";
 
 // Message components
 export { UserMessageComponent } from "./components/messages/user-message.js";
 export { AssistantMessageComponent } from "./components/messages/assistant-message.js";
-export { ToolCallComponent, type ToolCallStatus, type ToolCallOptions } from "./components/messages/tool-call.js";
+export { SystemMessageComponent } from "./components/messages/system-message.js";
+export { ErrorMessageComponent } from "./components/messages/error-message.js";
+export {
+  ToolCallComponent,
+  type ToolCallStatus,
+  type ToolCallOptions,
+} from "./components/messages/tool-call.js";
 
 // Chrome components
 export { WorkingIndicatorComponent } from "./components/chrome/working-indicator.js";
@@ -32,21 +45,30 @@ export { HelpPanelComponent, type HelpEntry } from "./components/dialogs/help-pa
 
 // Pane components
 export { ActivityPaneComponent, type ActivityMode } from "./components/panes/activity-pane.js";
+
+// Summary — model (pure logic)
 export {
-  SummaryPanelComponent,
-  SummaryOverlayComponent,
   summarizeArgs,
+  extractDiffStat,
+  extractFilePath,
+  groupRecords,
   type ToolCallRecord,
   type DiffStat,
   type SummaryPanelState,
   type AgentPhase,
-} from "./components/panes/summary-panel.js";
+  type GroupedLine,
+} from "./components/panes/summary-model.js";
+
+// Summary — components
+export { SummaryPanelComponent } from "./components/panes/summary-panel.js";
+export { SummaryOverlayComponent } from "./components/panes/summary-overlay.js";
 
 // Controllers
 export {
   TranscriptController,
   type AssistantMessageHandle,
   type ToolCallHandle,
+  type BeginToolCallOptions,
 } from "./controllers/transcript-controller.js";
 
 // Event types (dashboard integration)
@@ -73,3 +95,10 @@ export {
   DEFAULT_TOOL_RENDER_CONFIG,
   type ToolRenderConfig,
 } from "./tool-rendering/index.js";
+
+// Custom tool output truncation helper (V3 · ADR-0022)
+export {
+  truncateToolOutput,
+  type TruncateToolOutputOptions,
+  type TruncateToolOutputResult,
+} from "./tool-rendering/truncate-helper.js";

@@ -10,6 +10,7 @@
 import { Text } from "@earendil-works/pi-tui";
 import { currentTheme } from "../theme/index.js";
 import type { ToolRenderConfig } from "./types.js";
+import type { RendererContext } from "./override-tool.js";
 import {
   splitLines,
   previewLines,
@@ -19,6 +20,9 @@ import {
   sanitizeAnsiForThemedOutput,
   extractTextOutput,
   extractDetails,
+  markStart,
+  stopTiming,
+  formatDurationTag,
 } from "./render-utils.js";
 
 interface RenderTheme {
@@ -31,7 +35,9 @@ interface RenderTheme {
 export function renderGrepCall(
   args: Record<string, unknown>,
   _theme: RenderTheme,
+  ctx?: RendererContext,
 ): Text {
+  if (ctx !== undefined) markStart(ctx);
   const query = typeof args.query === "string" ? args.query : "";
   const path = typeof args.path === "string" ? shortenPath(args.path) : ".";
   const label = currentTheme.fg("roleTool", "grep");
@@ -45,8 +51,9 @@ export function renderGrepResult(
   options: { expanded?: boolean; isPartial?: boolean },
   _theme: RenderTheme,
   config: ToolRenderConfig,
+  ctx?: RendererContext,
 ): Text | undefined {
-  return renderSearchResult(result, options, _theme, config, "match", "matches");
+  return renderSearchResult(result, options, _theme, config, "match", "matches", ctx);
 }
 
 // ── find ───────────────────────────────────────────────────────────────────
@@ -54,7 +61,9 @@ export function renderGrepResult(
 export function renderFindCall(
   args: Record<string, unknown>,
   _theme: RenderTheme,
+  ctx?: RendererContext,
 ): Text {
+  if (ctx !== undefined) markStart(ctx);
   const pattern = typeof args.pattern === "string" ? args.pattern : "*";
   const path = typeof args.path === "string" ? shortenPath(args.path) : ".";
   const label = currentTheme.fg("roleTool", "find");
@@ -68,8 +77,9 @@ export function renderFindResult(
   options: { expanded?: boolean; isPartial?: boolean },
   _theme: RenderTheme,
   config: ToolRenderConfig,
+  ctx?: RendererContext,
 ): Text | undefined {
-  return renderSearchResult(result, options, _theme, config, "file", "files");
+  return renderSearchResult(result, options, _theme, config, "file", "files", ctx);
 }
 
 // ── ls ─────────────────────────────────────────────────────────────────────
@@ -77,7 +87,9 @@ export function renderFindResult(
 export function renderLsCall(
   args: Record<string, unknown>,
   _theme: RenderTheme,
+  ctx?: RendererContext,
 ): Text {
+  if (ctx !== undefined) markStart(ctx);
   const path = typeof args.path === "string" ? shortenPath(args.path) : ".";
   const label = currentTheme.fg("roleTool", "ls");
   const dir = currentTheme.fg("textDim", path);
@@ -89,8 +101,9 @@ export function renderLsResult(
   options: { expanded?: boolean; isPartial?: boolean },
   _theme: RenderTheme,
   config: ToolRenderConfig,
+  ctx?: RendererContext,
 ): Text | undefined {
-  return renderSearchResult(result, options, _theme, config, "entry", "entries");
+  return renderSearchResult(result, options, _theme, config, "entry", "entries", ctx);
 }
 
 // ── 共享渲染逻辑 ──────────────────────────────────────────────────────────
@@ -102,10 +115,14 @@ function renderSearchResult(
   config: ToolRenderConfig,
   singular: string,
   plural: string,
+  ctx?: RendererContext,
 ): Text | undefined {
   if (options.isPartial) {
     return new Text(currentTheme.fg("textMuted", "searching…"), 0, 0);
   }
+
+  const finalMs = ctx !== undefined ? stopTiming(ctx) : undefined;
+  const durationTag = formatDurationTag(finalMs, currentTheme.fg.bind(currentTheme));
 
   const rawText = extractTextOutput(result);
   const lines = splitLines(rawText);
@@ -124,7 +141,7 @@ function renderSearchResult(
       if (details?.truncation?.truncated) {
         summary += currentTheme.fg("textMuted", " • truncated");
       }
-      return new Text(summary, 0, 0);
+      return new Text(summary + durationTag, 0, 0);
     }
 
     case "preview": {
@@ -132,7 +149,7 @@ function renderSearchResult(
       const { shown, remaining } = previewLines(lines, maxLines);
 
       if (shown.length === 0) {
-        return new Text(currentTheme.fg("textMuted", "↳ (no results)"), 0, 0);
+        return new Text(currentTheme.fg("textMuted", "↳ (no results)") + durationTag, 0, 0);
       }
 
       let text = shown
@@ -143,6 +160,7 @@ function renderSearchResult(
         const hint = options.expanded ? "" : " • Ctrl+O to expand";
         text += `\n${currentTheme.fg("textMuted", `... (${remaining} more ${pluralize(remaining, "line")}${hint})`)}`;
       }
+      if (durationTag) text += `\n${durationTag.trim()}`;
 
       return new Text(text, 0, 0);
     }

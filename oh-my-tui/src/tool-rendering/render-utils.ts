@@ -4,6 +4,127 @@
  * 借鉴 pi-tool-display 的 render-utils.ts，适配 oh-my-tui 主题系统。
  */
 
+// ── spinner + timing (供 bash 等长时长工具使用) ────────────────────────
+
+const SPINNER_FRAME = "⠋";
+
+
+// 调试日志 (环境变量 OMT_DEBUG=1 时写到 /tmp/omt-timing.log)
+const DEBUG = process.env.OMT_DEBUG === "1";
+let debugStream: any = undefined;
+function debugLog(msg: string): void {
+  if (!DEBUG) return;
+  try {
+    if (debugStream === undefined) {
+      // 使用 createWriteStream 避免每次同步打开文件
+      const fs = require("node:fs");
+      debugStream = fs.createWriteStream("/tmp/omt-timing.log", { flags: "a" });
+    }
+    debugStream.write(`${new Date().toISOString()} ${msg}\n`);
+  } catch {}
+}
+
+/** timing state 存入 ctx.state 里的结构，仅供内部使用 */
+interface TimingState {
+  /** 工具开始时间，用于完成后计算总耗时 */
+  startedAt: number;
+  /** 保留首帧，运行中不再通过定时器推进动画 */
+  frameIndex: number;
+  /** 固化后的总耗时，renderResult 中写入 */
+  finalMs?: number;
+}
+
+/** 估算 ctx.state 中的 timing 字段（类型弱，安全获取）*/
+function getTiming(ctx: { state: Record<string, unknown> }): TimingState | undefined {
+  const t = ctx.state["__timing"];
+  return t as TimingState | undefined;
+}
+function setTiming(ctx: { state: Record<string, unknown> }, t: TimingState): void {
+  ctx.state["__timing"] = t;
+}
+
+/**
+ * 启动工具计时。运行中保持静态首帧，避免长会话里为动画持续触发 TUI 重绘。
+ */
+export function startTiming(ctx: {
+  state: Record<string, unknown>;
+}): void {
+  let timing = getTiming(ctx);
+  if (timing === undefined) {
+    timing = { startedAt: Date.now(), frameIndex: 0 };
+    setTiming(ctx, timing);
+    debugLog("startTiming: new static timing");
+    return;
+  }
+  debugLog(`startTiming: existing static timing (finalMs=${timing.finalMs})`);
+}
+
+/**
+ * 轻量计时：仅记录 startedAt，不启动 spinner tick。
+ * 适用于 read / ls / grep / find / edit / write 等短时内完成的工具，
+ * 避免小于 300ms 的闪帧干扰。
+ */
+export function markStart(ctx: { state: Record<string, unknown> }): void {
+  if (getTiming(ctx) !== undefined) return;
+  setTiming(ctx, { startedAt: Date.now(), frameIndex: 0 });
+}
+
+/**
+ * 停止计时，在 renderResult 中调用并固化总耗时。
+ * 如果从未启动 (renderCall 未被调用，罕见)，也写入一个 0ms。
+ */
+export function stopTiming(ctx: { state: Record<string, unknown> }): number {
+  let t = getTiming(ctx);
+  if (t === undefined) {
+    t = { startedAt: Date.now(), frameIndex: 0, finalMs: 0 };
+    setTiming(ctx, t);
+    return 0;
+  }
+  if (t.finalMs === undefined) {
+    t.finalMs = Date.now() - t.startedAt;
+  }
+  return t.finalMs;
+}
+
+/** 当前静态 spinner 字符（运行时不触发动画重绘） */
+export function currentSpinnerFrame(_ctx: { state: Record<string, unknown> }): string {
+  return SPINNER_FRAME;
+}
+
+/** 当前 elapsed 毫秒。finalMs 存在时返回它，否则返回 now - startedAt */
+export function currentElapsedMs(ctx: { state: Record<string, unknown> }): number {
+  const t = getTiming(ctx);
+  if (t === undefined) return 0;
+  return t.finalMs ?? Date.now() - t.startedAt;
+}
+
+/**
+ * 格式化 duration：<1s 显示 ms，其余保留1位小数 s
+ */
+export function formatDuration(ms: number): string {
+  if (ms < 1000) return `${Math.max(0, Math.round(ms))}ms`;
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
+/**
+ * 循时低于阈值时返回空串，否则返回 themed duration tag：" (1.2s)"。
+ * 预默阈值 300ms，避免小于 0.3s 的快速命令多余显示。
+ *
+ * 使用 fg 回调的方式保持与 Theme 解耦（尽管实际仅接受 ColorToken 枚举值）。
+ * 因为调用站都传入确定的 token 字面量，类型开口为 `string` 以方便内部预设值。
+ */
+export function formatDurationTag(
+  ms: number | undefined,
+  fg: (token: any, text: string) => string,
+  color: string = "textMuted",
+  minMs = 300,
+): string {
+  if (ms === undefined || ms < minMs) return "";
+  return fg(color, ` (${formatDuration(ms)})`);
+}
+
+// ── 基础字符串处理 ─────────────────────────────────────────────────
+
 /** 按换行符分割文本 */
 export function splitLines(text: string): string[] {
   if (!text) return [];
