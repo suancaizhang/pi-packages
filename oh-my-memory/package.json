@@ -1,0 +1,40 @@
+{
+  "name": "oh-my-memory",
+  "version": "0.1.0",
+  "description": "Pi 本地记忆扩展 — 自动索引与注入知识库，命令写回",
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "memory",
+    "knowledge"
+  ],
+  "files": [
+    "extensions",
+    "src"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --experimental-strip-types src/*.test.ts",
+    "pi:dev": "pi --no-extensions -e ./extensions/oh-my-memory/index.ts",
+    "pi:install-local": "pi install ./ -l"
+  },
+  "dependencies": {
+    "typescript": "^5.8.0"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-ai": "^0.83.0",
+    "@earendil-works/pi-coding-agent": "^0.81.1",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": ">=0.81"
+  },
+  "pi": {
+    "extensions": [
+      "./extensions"
+    ]
+  }
+}
