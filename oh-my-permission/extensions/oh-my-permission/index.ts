@@ -19,21 +19,13 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { PermissionManager } from "../../src/manager.ts";
 import { loadPolicyConfig } from "../../src/policy-loader.ts";
 import type { RiskLevel, UserChoice } from "../../src/manager.ts";
+import { PermissionDialog } from "./permission-dialog.ts";
 
-/** 风险档位显示配置 */
-const LEVEL_CONFIG: Record<RiskLevel, { label: string; emoji: string }> = {
-  P0: { label: "安全", emoji: "✓" },
-  P1: { label: "低风险", emoji: "ℹ" },
-  P2: { label: "中等风险", emoji: "⚠" },
-  P3: { label: "高风险", emoji: "⚡" },
-  P4: { label: "极高风险", emoji: "☢" },
-};
-
-/** P1 选择框选项标签（顺序对应返回 UserChoice） */
-const P1_OPTIONS: Array<{ label: string; choice: UserChoice }> = [
-  { label: "允许一次", choice: "allow-once" },
-  { label: "总是允许（进程级）", choice: "always-allow" },
-  { label: "拒绝", choice: "deny" },
+/** P1 选择框选项（先定义，后面用） */
+const P1_OPTIONS: Array<{ label: string; value: UserChoice }> = [
+  { label: "允许一次", value: "allow-once" },
+  { label: "总是允许（进程级）", value: "always-allow" },
+  { label: "拒绝", value: "deny" },
 ];
 
 /** 无副作用的命令前缀，链式命令中可跳过 */
@@ -111,7 +103,7 @@ export default function (pi: ExtensionAPI) {
 
     const mgr = getManager();
 
-    // 询问回调（有 UI 时用内置对话框，无 UI 直接放行）
+    // 询问回调：使用自定义 PermissionDialog 组件
     const ask = async (
       cmd: string,
       a: string,
@@ -120,34 +112,55 @@ export default function (pi: ExtensionAPI) {
     ): Promise<UserChoice> => {
       if (!ctx.hasUI) return "allow-once";
 
-      const cfg = LEVEL_CONFIG[level]!;
       const cmdLine = `${cmd}${a ? ` ${a}` : ""}`;
-      const detail = description ? `\n${description}` : "";
 
-      // P4 极高风险：要求键入命令名确认
+      // P4：输入确认对话框
       if (level === "P4") {
-        const title = `${cfg.emoji} [P4] ${cfg.label} — 需键入命令名确认`;
-        const placeholder = `键入 “${cmd}” 以确认，其他内容将拒绝`;
-        const typed = await ctx.ui.input(title, placeholder).catch(() => undefined);
-        return typed?.trim() === cmd ? "allow-once" : "deny";
+        return await ctx.ui.custom<UserChoice>((tui, theme, _kb, done) => {
+          const dialog = new PermissionDialog({
+            level,
+            cmdLine,
+            description,
+            mode: "input",
+            confirmCommand: cmd,
+            onDone: done,
+            tui,
+            theme,
+          });
+          return dialog;
+        }).catch(() => "deny" as UserChoice);
       }
 
-      // P1：三选项（允许一次 / 总是允许 / 拒绝）
+      // P1：三选项列表
       if (level === "P1") {
-        const title = `${cfg.emoji} [P1] ${cfg.label}: ${cmdLine}${detail}`;
-        const picked = await ctx.ui
-          .select(title, P1_OPTIONS.map(o => o.label))
-          .catch(() => undefined);
-        return P1_OPTIONS.find(o => o.label === picked)?.choice ?? "deny";
+        return await ctx.ui.custom<UserChoice>((tui, theme, _kb, done) => {
+          const dialog = new PermissionDialog({
+            level,
+            cmdLine,
+            description,
+            mode: "select",
+            options: P1_OPTIONS,
+            onDone: done,
+            tui,
+            theme,
+          });
+          return dialog;
+        }).catch(() => "deny" as UserChoice);
       }
 
       // P2 / P3：确认对话框
-      const title = `${cfg.emoji} [${level}] ${cfg.label}`;
-      const message = `${cmdLine}${detail}${
-        level === "P3" ? "\n\n⚠ 高风险操作，确认前请再次核对参数。" : ""
-      }`;
-      const ok = await ctx.ui.confirm(title, message).catch(() => false);
-      return ok ? "allow-once" : "deny";
+      return await ctx.ui.custom<UserChoice>((tui, theme, _kb, done) => {
+        const dialog = new PermissionDialog({
+          level,
+          cmdLine,
+          description,
+          mode: "confirm",
+          onDone: done,
+          tui,
+          theme,
+        });
+        return dialog;
+      }).catch(() => "deny" as UserChoice);
     };
 
     const result = await mgr.check(command, cmdArgs, ask);
@@ -179,11 +192,11 @@ export default function (pi: ExtensionAPI) {
         `  Always Allow 缓存: ${alwaysAllowCount} 条`,
         ``,
         `  风险档位说明:`,
-        `  P0 安全   → 自动放行`,
-        `  P1 低风险 → 询问（可 Always Allow）`,
-        `  P2 中等   → 每次询问`,
-        `  P3 高风险 → 警告询问`,
-        `  P4 极高   → 需要确认`,
+        `  P0 安全   → 自动放行（只读、git 日常操作）`,
+        `  P1 低风险 → 询问一次，可选“不再问”（网络、cp/mv/chmod）`,
+        `  P3 高风险 → 警告询问（rm、chown）`,
+        `  P4 极高   → 需键入命令名确认（sudo、rm -rf）`,
+        `  deny      → 直接拒绝（policy.yaml 配置）`,
       ];
       ctx.ui.notify(lines.join("\n"), "info");
     },

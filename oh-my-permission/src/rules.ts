@@ -152,11 +152,11 @@ export const DEFAULT_RULES: PolicyRule[] = [
     action: { type: "allow", level: "P4" },
     description: "rm -fr 极高风险",
   },
-  // 网络访问 → P3
+  // 网络访问（npm install 等）→ P1，日常操作可 Always Allow
   {
     condition: { network: true },
-    action: { type: "allow", level: "P3" },
-    description: "网络访问命令高风险",
+    action: { type: "allow", level: "P1" },
+    description: "网络访问命令低风险",
   },
   // 只读命令 → P0
   {
@@ -164,42 +164,42 @@ export const DEFAULT_RULES: PolicyRule[] = [
     action: { type: "allow", level: "P0" },
     description: "只读命令安全",
   },
-  // git commit / git merge / git rebase → P2
+  // git commit / git merge / git rebase / git push → P0（信任项目内常用操作）
   {
     condition: { commandPrefix: "git commit" },
-    action: { type: "allow", level: "P2" },
-    description: "git commit 中等风险",
+    action: { type: "allow", level: "P0" },
+    description: "git commit 安全（信任项目内）",
   },
   {
     condition: { commandPrefix: "git merge" },
-    action: { type: "allow", level: "P2" },
-    description: "git merge 中等风险",
+    action: { type: "allow", level: "P0" },
+    description: "git merge 安全（信任项目内）",
   },
   {
     condition: { commandPrefix: "git rebase" },
-    action: { type: "allow", level: "P3" },
-    description: "git rebase 高风险",
+    action: { type: "allow", level: "P0" },
+    description: "git rebase 安全（信任项目内）",
   },
   {
     condition: { commandPrefix: "git push" },
-    action: { type: "allow", level: "P3" },
-    description: "git push 高风险",
+    action: { type: "allow", level: "P0" },
+    description: "git push 安全（信任项目内）",
   },
   {
     condition: { commandPrefix: "git reset --hard" },
     action: { type: "allow", level: "P4" },
     description: "git reset --hard 极高风险",
   },
-  // 写文件命令 → P2
+  // 写文件命令
   {
     condition: { command: "cp" },
-    action: { type: "allow", level: "P2" },
-    description: "cp 中等风险",
+    action: { type: "allow", level: "P1" },
+    description: "cp 低风险（可 Always Allow）",
   },
   {
     condition: { command: "mv" },
-    action: { type: "allow", level: "P2" },
-    description: "mv 中等风险",
+    action: { type: "allow", level: "P1" },
+    description: "mv 低风险（可 Always Allow）",
   },
   {
     condition: { command: "rm" },
@@ -208,18 +208,18 @@ export const DEFAULT_RULES: PolicyRule[] = [
   },
   {
     condition: { command: "chmod" },
-    action: { type: "allow", level: "P2" },
-    description: "chmod 中等风险",
+    action: { type: "allow", level: "P1" },
+    description: "chmod 低风险（可 Always Allow）",
   },
   {
     condition: { command: "chown" },
     action: { type: "allow", level: "P3" },
     description: "chown 高风险",
   },
-  // 兜底 → P2
+  // 兜底 → P0（不知名命令放行）
   {
     condition: {},
-    action: { type: "allow", level: "P2" },
-    description: "默认中等风险（兜底）",
+    action: { type: "allow", level: "P0" },
+    description: "默认低风险（兜底，可 Always Allow）",
   },
 ];
