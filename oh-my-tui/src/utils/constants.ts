@@ -9,6 +9,12 @@ export const USER_MESSAGE_BULLET = "❯ ";
 /** Bullet prefix for assistant / status messages */
 export const STATUS_BULLET = "· ";
 
+/** Bullet prefix for system messages (配置/权限/环境事件) */
+export const SYSTEM_MESSAGE_BULLET = "▸ ";
+
+/** Bullet prefix for error messages */
+export const ERROR_MESSAGE_BULLET = "✗ ";
+
 /** Indentation that aligns content after a bullet */
 export const MESSAGE_INDENT = "  ";
 

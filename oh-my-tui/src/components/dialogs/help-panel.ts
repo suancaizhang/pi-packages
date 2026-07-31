@@ -33,7 +33,7 @@ const DEFAULT_SECTIONS: HelpSection[] = [
     entries: [
       { key: "Ctrl+Shift+H", description: "本帮助面板" },
       { key: "Ctrl+Shift+S", description: "展开完整操作历史" },
-      { key: "Ctrl+Shift+W", description: "展开欢迎页资源列表" },
+      { key: "Ctrl+Shift+E", description: "展开欢迎页资源列表" },
       { key: "Ctrl+O", description: "展开折叠的工具输出" },
     ],
   },

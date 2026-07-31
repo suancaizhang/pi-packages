@@ -46,6 +46,8 @@ export interface ColorPalette {
   roleUser: string;
   /** Tool name / command colour */
   roleTool: string;
+  /** System message colour (配置切换、权限提示等非 AI 回复的系统事件) */
+  roleSystem: string;
 }
 
 export const darkPalette: ColorPalette = {
@@ -66,6 +68,7 @@ export const darkPalette: ColorPalette = {
 
   roleUser: "#FFCB6B",
   roleTool: "#BD93F9",
+  roleSystem: "#8BE9FD",
 };
 
 export const lightPalette: ColorPalette = {
@@ -86,6 +89,7 @@ export const lightPalette: ColorPalette = {
 
   roleUser: "#9A4A00",
   roleTool: "#7C3AED",
+  roleSystem: "#0369A1",
 };
 
 export type ColorToken = keyof ColorPalette;
@@ -97,6 +101,14 @@ export class Theme {
 
   constructor(palette: ColorPalette) {
     this._palette = palette;
+  }
+
+  /**
+   * 创建一个不可变的快照（用于测试或多实例场景）。
+   * 快照不受 setPalette() 影响。
+   */
+  snapshot(): Theme {
+    return new Theme({ ...this._palette });
   }
 
   get palette(): ColorPalette {

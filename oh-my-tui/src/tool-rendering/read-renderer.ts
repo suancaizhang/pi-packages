@@ -10,6 +10,7 @@
 import { Text } from "@earendil-works/pi-tui";
 import { currentTheme } from "../theme/index.js";
 import type { ToolRenderConfig } from "./types.js";
+import type { RendererContext } from "./override-tool.js";
 import {
   splitLines,
   previewLines,
@@ -18,6 +19,9 @@ import {
   sanitizeAnsiForThemedOutput,
   extractTextOutput,
   extractDetails,
+  markStart,
+  stopTiming,
+  formatDurationTag,
 } from "./render-utils.js";
 
 interface RenderTheme {
@@ -32,7 +36,10 @@ interface RenderTheme {
 export function renderReadCall(
   args: Record<string, unknown>,
   _theme: RenderTheme,
+  ctx?: RendererContext,
 ): Text {
+  if (ctx !== undefined) markStart(ctx);
+
   const filePath = typeof args.path === "string" ? args.path : "";
   const shortened = shortenPath(filePath);
   const label = currentTheme.fg("roleTool", "read");
@@ -60,11 +67,15 @@ export function renderReadResult(
   options: { expanded?: boolean; isPartial?: boolean },
   _theme: RenderTheme,
   config: ToolRenderConfig,
+  ctx?: RendererContext,
 ): Text | undefined {
   // 部分结果
   if (options.isPartial) {
     return new Text(currentTheme.fg("textMuted", "reading…"), 0, 0);
   }
+
+  const finalMs = ctx !== undefined ? stopTiming(ctx) : undefined;
+  const durationTag = formatDurationTag(finalMs, currentTheme.fg.bind(currentTheme));
 
   const rawText = extractTextOutput(result);
   const lines = splitLines(rawText);
@@ -83,7 +94,7 @@ export function renderReadResult(
       if (details?.truncation?.truncated) {
         summary += currentTheme.fg("textMuted", " • truncated");
       }
-      return new Text(summary, 0, 0);
+      return new Text(summary + durationTag, 0, 0);
     }
 
     case "preview": {
@@ -91,7 +102,7 @@ export function renderReadResult(
       const { shown, remaining } = previewLines(lines, maxLines);
 
       if (shown.length === 0) {
-        return new Text(currentTheme.fg("textMuted", "↳ (empty file)"), 0, 0);
+        return new Text(currentTheme.fg("textMuted", "↳ (empty file)") + durationTag, 0, 0);
       }
 
       const previewText = shown
@@ -103,6 +114,7 @@ export function renderReadResult(
         const hint = options.expanded ? "" : " • Ctrl+O to expand";
         text += `\n${currentTheme.fg("textMuted", `... (${remaining} more ${pluralize(remaining, "line")}${hint})`)}`;
       }
+      if (durationTag) text += `\n${durationTag.trim()}`;
 
       return new Text(text, 0, 0);
     }

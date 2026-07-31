@@ -5,7 +5,7 @@
  * 所有工具输出渲染覆盖 + 思考标签。
  */
 
-import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
   createReadTool,
   createBashTool,
@@ -17,6 +17,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 
 import type { ToolRenderConfig } from "./types.js";
+import { overrideTool, type RendererContext } from "./override-tool.js";
 import { renderReadCall, renderReadResult } from "./read-renderer.js";
 import { renderBashCall, renderBashResult } from "./bash-renderer.js";
 import {
@@ -52,8 +53,8 @@ function disposeAll(): void {
 /**
  * 注册所有工具输出渲染覆盖
  *
- * 注意：这里通过 Pi 的 registerTool API 覆盖内置工具的 renderCall/renderResult，
- * 保留原始的 execute/prepareArguments/promptSnippet/promptGuidelines。
+ * 通过 overrideTool 辅助函数集中管理 monkey-patch，
+ * 自动检测 frozen 对象等不兼容场景并打印警告。
  */
 function registerToolOverrides(pi: ExtensionAPI, getConfig: ConfigGetter): void {
   const cwd = process.cwd();
@@ -65,115 +66,124 @@ function registerToolOverrides(pi: ExtensionAPI, getConfig: ConfigGetter): void 
 
   // ── read ──────────────────────────────────────────────────────────────
   if (ownership.read) {
-    const tool = createReadTool(cwd) as unknown as Record<string, unknown>;
-    tool.renderCall = (args: Record<string, unknown>, theme: RenderTheme) => {
-      return renderReadCall(args, theme);
-    };
-    tool.renderResult = (
-      result: Record<string, unknown>,
-      options: { expanded?: boolean; isPartial?: boolean },
-      theme: RenderTheme,
-    ) => {
-      return renderReadResult(result, options, theme, getConfig());
-    };
-    pi.registerTool(tool as unknown as ToolDefinition);
+    overrideTool(pi, createReadTool, [cwd], {
+      renderCall: (
+        args: Record<string, unknown>,
+        theme: RenderTheme,
+        ctx?: RendererContext,
+      ) => renderReadCall(args, theme, ctx),
+      renderResult: (
+        result: Record<string, unknown>,
+        options: { expanded?: boolean; isPartial?: boolean },
+        theme: RenderTheme,
+        ctx?: RendererContext,
+      ) => renderReadResult(result, options, theme, getConfig(), ctx),
+    });
   }
 
   // ── bash ──────────────────────────────────────────────────────────────
   if (ownership.bash) {
-    const tool = createBashTool(cwd) as unknown as Record<string, unknown>;
-    tool.renderCall = (args: Record<string, unknown>, theme: RenderTheme) => {
-      lastBashCommand = typeof args.command === "string" ? args.command : undefined;
-      return renderBashCall(args, theme);
-    };
-    tool.renderResult = (
-      result: Record<string, unknown>,
-      options: { expanded?: boolean; isPartial?: boolean },
-      theme: RenderTheme,
-    ) => {
-      return renderBashResult(result, options, theme, getConfig(), lastBashCommand);
-    };
-    pi.registerTool(tool as unknown as ToolDefinition);
+    overrideTool(pi, createBashTool, [cwd], {
+      renderCall: (
+        args: Record<string, unknown>,
+        theme: RenderTheme,
+        ctx?: RendererContext,
+      ) => {
+        lastBashCommand = typeof args.command === "string" ? args.command : undefined;
+        return renderBashCall(args, theme, ctx);
+      },
+      renderResult: (
+        result: Record<string, unknown>,
+        options: { expanded?: boolean; isPartial?: boolean },
+        theme: RenderTheme,
+        ctx?: RendererContext,
+      ) => renderBashResult(result, options, theme, getConfig(), lastBashCommand, ctx),
+    });
   }
 
   // ── grep ──────────────────────────────────────────────────────────────
   if (ownership.grep) {
-    const tool = createGrepTool(cwd) as unknown as Record<string, unknown>;
-    tool.renderCall = (args: Record<string, unknown>, theme: RenderTheme) => {
-      return renderGrepCall(args, theme);
-    };
-    tool.renderResult = (
-      result: Record<string, unknown>,
-      options: { expanded?: boolean; isPartial?: boolean },
-      theme: RenderTheme,
-    ) => {
-      return renderGrepResult(result, options, theme, getConfig());
-    };
-    pi.registerTool(tool as unknown as ToolDefinition);
+    overrideTool(pi, createGrepTool, [cwd], {
+      renderCall: (
+        args: Record<string, unknown>,
+        theme: RenderTheme,
+        ctx?: RendererContext,
+      ) => renderGrepCall(args, theme, ctx),
+      renderResult: (
+        result: Record<string, unknown>,
+        options: { expanded?: boolean; isPartial?: boolean },
+        theme: RenderTheme,
+        ctx?: RendererContext,
+      ) => renderGrepResult(result, options, theme, getConfig(), ctx),
+    });
   }
 
   // ── find ──────────────────────────────────────────────────────────────
   if (ownership.find) {
-    const tool = createFindTool(cwd) as unknown as Record<string, unknown>;
-    tool.renderCall = (args: Record<string, unknown>, theme: RenderTheme) => {
-      return renderFindCall(args, theme);
-    };
-    tool.renderResult = (
-      result: Record<string, unknown>,
-      options: { expanded?: boolean; isPartial?: boolean },
-      theme: RenderTheme,
-    ) => {
-      return renderFindResult(result, options, theme, getConfig());
-    };
-    pi.registerTool(tool as unknown as ToolDefinition);
+    overrideTool(pi, createFindTool, [cwd], {
+      renderCall: (
+        args: Record<string, unknown>,
+        theme: RenderTheme,
+        ctx?: RendererContext,
+      ) => renderFindCall(args, theme, ctx),
+      renderResult: (
+        result: Record<string, unknown>,
+        options: { expanded?: boolean; isPartial?: boolean },
+        theme: RenderTheme,
+        ctx?: RendererContext,
+      ) => renderFindResult(result, options, theme, getConfig(), ctx),
+    });
   }
 
   // ── ls ────────────────────────────────────────────────────────────────
   if (ownership.ls) {
-    const tool = createLsTool(cwd) as unknown as Record<string, unknown>;
-    tool.renderCall = (args: Record<string, unknown>, theme: RenderTheme) => {
-      return renderLsCall(args, theme);
-    };
-    tool.renderResult = (
-      result: Record<string, unknown>,
-      options: { expanded?: boolean; isPartial?: boolean },
-      theme: RenderTheme,
-    ) => {
-      return renderLsResult(result, options, theme, getConfig());
-    };
-    pi.registerTool(tool as unknown as ToolDefinition);
+    overrideTool(pi, createLsTool, [cwd], {
+      renderCall: (
+        args: Record<string, unknown>,
+        theme: RenderTheme,
+        ctx?: RendererContext,
+      ) => renderLsCall(args, theme, ctx),
+      renderResult: (
+        result: Record<string, unknown>,
+        options: { expanded?: boolean; isPartial?: boolean },
+        theme: RenderTheme,
+        ctx?: RendererContext,
+      ) => renderLsResult(result, options, theme, getConfig(), ctx),
+    });
   }
 
   // ── edit ──────────────────────────────────────────────────────────────
   if (ownership.edit) {
-    const tool = createEditTool(cwd) as unknown as Record<string, unknown>;
-    tool.renderCall = (args: Record<string, unknown>, theme: RenderTheme) => {
-      return renderEditCall(args, theme);
-    };
-    tool.renderResult = (
-      result: Record<string, unknown>,
-      options: { expanded?: boolean; isPartial?: boolean },
-      theme: RenderTheme,
-    ) => {
-      return renderEditResult(result, options, theme, getConfig());
-    };
-    pi.registerTool(tool as unknown as ToolDefinition);
+    overrideTool(pi, createEditTool, [cwd], {
+      renderCall: (
+        args: Record<string, unknown>,
+        theme: RenderTheme,
+        ctx?: RendererContext,
+      ) => renderEditCall(args, theme, ctx),
+      renderResult: (
+        result: Record<string, unknown>,
+        options: { expanded?: boolean; isPartial?: boolean },
+        theme: RenderTheme,
+        ctx?: RendererContext,
+      ) => renderEditResult(result, options, theme, getConfig(), ctx),
+    });
   }
 
   // ── write ─────────────────────────────────────────────────────────────
   if (ownership.write) {
-    const tool = createWriteTool(cwd) as unknown as Record<string, unknown>;
-    tool.renderCall = (args: Record<string, unknown>, theme: RenderTheme) => {
-      return renderWriteCall(args, theme);
-    };
-    tool.renderResult = (
-      result: Record<string, unknown>,
-      options: { expanded?: boolean; isPartial?: boolean },
-      theme: RenderTheme,
-    ) => {
-      return renderWriteResult(result, options, theme, getConfig());
-    };
-    pi.registerTool(tool as unknown as ToolDefinition);
+    overrideTool(pi, createWriteTool, [cwd], {
+      renderCall: (
+        args: Record<string, unknown>,
+        theme: RenderTheme,
+        ctx?: RendererContext,
+      ) => renderWriteCall(args, theme, ctx),
+      renderResult: (
+        result: Record<string, unknown>,
+        options: { expanded?: boolean; isPartial?: boolean },
+        theme: RenderTheme,
+        ctx?: RendererContext,
+      ) => renderWriteResult(result, options, theme, getConfig(), ctx),
+    });
   }
 }
 
@@ -182,6 +192,7 @@ function registerToolOverrides(pi: ExtensionAPI, getConfig: ConfigGetter): void 
 export { DEFAULT_TOOL_RENDER_CONFIG, type ToolRenderConfig } from "./types.js";
 export { registerThinkingLabeling } from "./thinking-label.js";
 export { parseDiff, computeInlineDiffSpans, renderUnifiedDiff } from "./diff-renderer.js";
+export { overrideTool, type ToolRenderOverrides } from "./override-tool.js";
 
 /**
  * 注册完整的工具渲染增强

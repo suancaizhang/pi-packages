@@ -28,7 +28,7 @@ import chalk from "chalk";
 
 import { currentTheme } from "../../theme/index.js";
 
-const LOGO = ["╭────────╮", "│  ◕～◕､ │", "╰────────╯"] as const;
+const LOGO = ["   ◕～◕､  "] as const;
 const LOGO_WIDTH = Math.max(...LOGO.map((r) => visibleWidth(r)));
 
 /**
@@ -42,10 +42,10 @@ function padToWidth(text: string, targetWidth: number): string {
 const GAP = "  ";
 const MARGIN = "  ";
 const MARGIN_WIDTH = 2;
-const VERSION = "0.1.0";
+// const VERSION = "0.1.0";
 
 /** 资源列表展开时最多直接显示条目数，超过则显示 "… and N more" */
-const MAX_VISIBLE_ITEMS = 5;
+const MAX_VISIBLE_ITEMS = 3;
 
 export interface WelcomeOptions {
   model: string;
@@ -88,15 +88,16 @@ export class WelcomeComponent implements Component {
     const colors = currentTheme.palette;
     const safeWidth = Math.max(0, width);
     const primary = (s: string) => chalk.hex(colors.primary)(s);
-    const dim = (s: string) => chalk.hex(colors.textDim)(s);
+    // 欢迎页信息区使用浅灰色，logo 与标题仍使用品牌蓝。
+    const infoColor = (s: string) => chalk.hex(colors.textDim)(s);
     const label = (s: string) => chalk.bold.hex(colors.textDim)(s);
 
     if (safeWidth < 24) {
       return [
         "",
         primary("Welcome to oh-my-tui!"),
-        dim("Send / for commands"),
-        `Model: ${this.opts.model || "not set"}`,
+        infoColor("Send / for commands"),
+        infoColor(`Model: ${this.opts.model || "not set"}`),
         "",
       ].map((l) => truncateToWidth(l, safeWidth, "…"));
     }
@@ -111,7 +112,7 @@ export class WelcomeComponent implements Component {
       "…",
     );
     const row1 = truncateToWidth(
-      dim("Send / for commands · Ctrl+Shift+H for help"),
+      infoColor("Send / for commands · Ctrl+Shift+H for help"),
       textWidth,
       "…",
     );
@@ -123,9 +124,9 @@ export class WelcomeComponent implements Component {
 
     // Info rows
     const infoLines = [
-      label("Directory: ") + this.opts.cwd,
-      label("Model:     ") + (this.opts.model || dim("not set")),
-      label("Version:   ") + VERSION,
+      label("Directory: ") + infoColor(this.opts.cwd),
+      label("Model:     ") + infoColor(this.opts.model || "not set"),
+      // label("Version:   ") + VERSION,
     ];
 
     // 资源列表：截断显示，超过 MAX_VISIBLE_ITEMS 则显示 "… and N more"
@@ -136,10 +137,10 @@ export class WelcomeComponent implements Component {
       const items = this.opts.skills;
       const shown = items.slice(0, MAX_VISIBLE_ITEMS);
       for (const s of shown) {
-        resourceLines.push(dim(`  • ${s}`));
+        resourceLines.push(infoColor(`  • ${s}`));
       }
       if (items.length > MAX_VISIBLE_ITEMS) {
-        resourceLines.push(primary(`  … and ${items.length - MAX_VISIBLE_ITEMS} more`));
+        resourceLines.push(infoColor(`  … and ${items.length - MAX_VISIBLE_ITEMS} more · /omt:welcome-expand 展开`));
       }
     }
 
@@ -148,10 +149,10 @@ export class WelcomeComponent implements Component {
       const items = this.opts.extensions;
       const shown = items.slice(0, MAX_VISIBLE_ITEMS);
       for (const e of shown) {
-        resourceLines.push(dim(`  • ${e}`));
+        resourceLines.push(infoColor(`  • ${e}`));
       }
       if (items.length > MAX_VISIBLE_ITEMS) {
-        resourceLines.push(primary(`  … and ${items.length - MAX_VISIBLE_ITEMS} more`));
+        resourceLines.push(infoColor(`  … and ${items.length - MAX_VISIBLE_ITEMS} more · /omt:welcome-expand 展开`));
       }
     }
 
@@ -160,10 +161,10 @@ export class WelcomeComponent implements Component {
       const items = this.opts.contextFiles;
       const shown = items.slice(0, MAX_VISIBLE_ITEMS);
       for (const f of shown) {
-        resourceLines.push(dim(`  • ${f}`));
+        resourceLines.push(infoColor(`  • ${f}`));
       }
       if (items.length > MAX_VISIBLE_ITEMS) {
-        resourceLines.push(primary(`  … and ${items.length - MAX_VISIBLE_ITEMS} more`));
+        resourceLines.push(infoColor(`  … and ${items.length - MAX_VISIBLE_ITEMS} more · /omt:welcome-expand 展开`));
       }
     }
 

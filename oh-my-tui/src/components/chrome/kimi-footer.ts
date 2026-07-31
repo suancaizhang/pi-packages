@@ -121,11 +121,12 @@ export class KimiFooterComponent implements Component {
   invalidate(): void {}
 
   /** 渲染紧凑的 10 格进度条 */
-  private renderProgressBar(percent: number, fillChar: string, emptyChar: string): string {
+  /** 渲染紧凑的 10 格进度条：填充 ▰，空白 ▱ */
+  private renderProgressBar(percent: number, _fillChar: string, _emptyChar: string): string {
     const total = 10;
     const filled = Math.round((percent / 100) * total);
     const empty = total - filled;
-    return fillChar.repeat(filled) + emptyChar.repeat(empty);
+    return "▰".repeat(filled) + "▱".repeat(empty);
   }
 
   render(width: number): string[] {

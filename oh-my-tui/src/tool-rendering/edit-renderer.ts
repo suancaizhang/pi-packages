@@ -7,6 +7,7 @@
 import { Text } from "@earendil-works/pi-tui";
 import { currentTheme } from "../theme/index.js";
 import type { ToolRenderConfig } from "./types.js";
+import type { RendererContext } from "./override-tool.js";
 import { renderUnifiedDiff } from "./diff-renderer.js";
 import {
   shortenPath,
@@ -14,6 +15,9 @@ import {
   splitLines,
   extractTextOutput,
   extractDetails,
+  markStart,
+  stopTiming,
+  formatDurationTag,
 } from "./render-utils.js";
 
 interface RenderTheme {
@@ -30,7 +34,10 @@ interface RenderTheme {
 export function renderEditCall(
   args: Record<string, unknown>,
   _theme: RenderTheme,
+  ctx?: RendererContext,
 ): Text {
+  if (ctx !== undefined) markStart(ctx);
+
   const filePath = typeof args.path === "string" ? args.path : "";
   const shortened = shortenPath(filePath);
   const label = currentTheme.fg("roleTool", "edit");
@@ -54,10 +61,14 @@ export function renderEditResult(
   options: { expanded?: boolean; isPartial?: boolean },
   _theme: RenderTheme,
   config: ToolRenderConfig,
+  ctx?: RendererContext,
 ): Text | undefined {
   if (options.isPartial) {
     return new Text(currentTheme.fg("textMuted", "editing…"), 0, 0);
   }
+
+  const finalMs = ctx !== undefined ? stopTiming(ctx) : undefined;
+  const durationTag = formatDurationTag(finalMs, currentTheme.fg.bind(currentTheme));
 
   const details = extractDetails(result) as {
     diff?: string;
@@ -66,7 +77,7 @@ export function renderEditResult(
     removed?: number;
   } | undefined;
 
-  // 如果 details 有 diff 文本，使用 diff 渲染
+  // 如果 details 有 diff 文本，使用 diff 渲染（diff 已够详细，不额外叠加 duration）
   if (details?.diff) {
     return renderUnifiedDiff(details.diff, details.path, config, options);
   }
@@ -83,7 +94,7 @@ export function renderEditResult(
       statParts.push(currentTheme.fg("error", `-${details.removed}`));
     }
     if (statParts.length > 0) parts.push(statParts.join(" "));
-    return new Text(parts.join(" ") || currentTheme.fg("success", "✓ edited"), 0, 0);
+    return new Text((parts.join(" ") || currentTheme.fg("success", "✓ edited")) + durationTag, 0, 0);
   }
 
   // 回退：从文本输出中尝试提取 diff
@@ -100,7 +111,7 @@ export function renderEditResult(
   }
 
   // 最终回退：简单成功提示
-  return new Text(currentTheme.fg("success", "✓ edited"), 0, 0);
+  return new Text(currentTheme.fg("success", "✓ edited") + durationTag, 0, 0);
 }
 
 // ── write 渲染器 ───────────────────────────────────────────────────────────
@@ -112,7 +123,10 @@ export function renderEditResult(
 export function renderWriteCall(
   args: Record<string, unknown>,
   _theme: RenderTheme,
+  ctx?: RendererContext,
 ): Text {
+  if (ctx !== undefined) markStart(ctx);
+
   const filePath = typeof args.path === "string" ? args.path : "";
   const shortened = shortenPath(filePath);
   const label = currentTheme.fg("roleTool", "write");
@@ -138,10 +152,14 @@ export function renderWriteResult(
   options: { expanded?: boolean; isPartial?: boolean },
   _theme: RenderTheme,
   config: ToolRenderConfig,
+  ctx?: RendererContext,
 ): Text | undefined {
   if (options.isPartial) {
     return new Text(currentTheme.fg("textMuted", "writing…"), 0, 0);
   }
+
+  const finalMs = ctx !== undefined ? stopTiming(ctx) : undefined;
+  const durationTag = formatDurationTag(finalMs, currentTheme.fg.bind(currentTheme));
 
   const details = extractDetails(result) as {
     diff?: string;
@@ -152,7 +170,7 @@ export function renderWriteResult(
     bytes?: number;
   } | undefined;
 
-  // 如果有 diff 文本
+  // 如果有 diff 文本（同样不叠加 duration，diff 已充分）
   if (details?.diff) {
     return renderUnifiedDiff(details.diff, details.path, config, options);
   }
@@ -162,7 +180,7 @@ export function renderWriteResult(
     const parts: string[] = [currentTheme.fg("success", "✓ created")];
     if (details.path) parts.push(currentTheme.fg("textDim", details.path));
     if (details.bytes) parts.push(currentTheme.fg("textMuted", formatSize(details.bytes)));
-    return new Text(parts.join(" "), 0, 0);
+    return new Text(parts.join(" ") + durationTag, 0, 0);
   }
 
   // 有统计数据
@@ -177,11 +195,11 @@ export function renderWriteResult(
       statParts.push(currentTheme.fg("error", `-${details.removed}`));
     }
     if (statParts.length > 0) parts.push(statParts.join(" "));
-    return new Text(parts.join(" "), 0, 0);
+    return new Text(parts.join(" ") + durationTag, 0, 0);
   }
 
   // 回退
-  return new Text(currentTheme.fg("success", "✓ written"), 0, 0);
+  return new Text(currentTheme.fg("success", "✓ written") + durationTag, 0, 0);
 }
 
 // ── 辅助 ───────────────────────────────────────────────────────────────────

@@ -26,11 +26,22 @@ export class AssistantMessageComponent implements Component {
   private markdown: Markdown | undefined;
   private lastText = "";
   private showBullet: boolean;
+  private streaming = false;
   private renderCache: { width: number; lines: string[] } | undefined;
 
   constructor(showBullet = true) {
     this.showBullet = showBullet;
     this.contentContainer = new Container();
+  }
+
+  /**
+   * 标记流式状态。streaming=true 时会在最后一行末尾追加一个 caret（▊），
+   * 表明 agent 仍在输出。finish 时应设为 false。
+   */
+  setStreaming(streaming: boolean): void {
+    if (this.streaming === streaming) return;
+    this.streaming = streaming;
+    this.renderCache = undefined;
   }
 
   /**
@@ -82,16 +93,25 @@ export class AssistantMessageComponent implements Component {
     const contentLines = this.contentContainer.render(contentWidth);
 
     const lines: string[] = [""];
+    const lastIdx = contentLines.length - 1;
     for (let i = 0; i < contentLines.length; i++) {
       const p =
         i === 0 && this.showBullet
           ? currentTheme.fg("text", STATUS_BULLET)
           : MESSAGE_INDENT;
-      lines.push(p + (contentLines[i] ?? ""));
+      let body = contentLines[i] ?? "";
+      // 在最后一行末尾追加流式 caret
+      if (this.streaming && i === lastIdx) {
+        body = body + currentTheme.fg("primary", "▊");
+      }
+      lines.push(p + body);
     }
 
     const rendered = lines.map((line) => truncateToWidth(line, safeWidth, "…"));
-    this.renderCache = { width: safeWidth, lines: rendered };
+    // streaming 时不缓存（后续 tick 若接入动画会不生效，且 caret 位置随最后一行变化）
+    if (!this.streaming) {
+      this.renderCache = { width: safeWidth, lines: rendered };
+    }
     return rendered;
   }
 }

@@ -7,9 +7,9 @@
  * the need for manual setModel()/setCwd() calls.
  */
 
-export const MODEL_INFO_CHANNEL = "dashboard:model-info";
-export const GIT_INFO_CHANNEL = "dashboard:git-info";
-export const REFRESH_CHANNEL = "dashboard:refresh";
+export const MODEL_INFO_CHANNEL = "omt:dashboard:model-info";
+export const GIT_INFO_CHANNEL = "omt:dashboard:git-info";
+export const REFRESH_CHANNEL = "omt:dashboard:refresh";
 
 export interface ModelInfoState {
   provider: string;
