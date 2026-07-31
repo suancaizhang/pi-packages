@@ -1,0 +1,37 @@
+{
+  "name": "oh-my-paste",
+  "version": "0.1.0",
+  "description": "Pi 剪贴板图像粘贴扩展 — Alt+V 直接把截图作为 ImageContent 附到用户消息",
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "clipboard",
+    "image-paste"
+  ],
+  "files": [
+    "extensions",
+    "src"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "pi:dev": "pi --no-extensions -e ./extensions/oh-my-paste/index.ts",
+    "pi:install-local": "pi install ./ -l"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "^0.81.1",
+    "@earendil-works/pi-tui": "^0.81.1",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": ">=0.81",
+    "@earendil-works/pi-tui": ">=0.81"
+  },
+  "pi": {
+    "extensions": [
+      "./extensions"
+    ]
+  }
+}
