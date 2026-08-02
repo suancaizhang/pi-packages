@@ -1,6 +1,6 @@
 # oh-my-hashline
 
-Pi Hashline 补丁编辑协议扩展 v2。借鉴 [omp hashline](https://github.com/can1357/oh-my-pi/tree/main/packages/hashline) 的优秀设计。
+Pi Hashline 补丁编辑协议扩展 v2。借鉴 [omp hashline](https://github.com/can1357/oh-my-pi/tree/main/packages/hashline) 与 [pi-hashline-edit](https://github.com/RimuruW/pi-hashline-edit) 的优秀设计。
 
 ## 核心改进（v2）
 
@@ -12,6 +12,16 @@ Pi Hashline 补丁编辑协议扩展 v2。借鉴 [omp hashline](https://github.c
 - **No-op 循环检测** — 连续相同补丁自动拒绝
 - **文本归一化** — BOM / 换行符统一处理
 - **向后兼容** — 旧格式（chunk hash + SEARCH/REPLACE）仍然可用
+
+## ✨ v2.1 新增（借鉴 pi-hashline-edit）
+
+- **逐行 context hash** — 每个快照自动计算每行的 `hash(prev + curr + next)`。当文件被外部修改但编辑目标行未变时，可直接安全应用，无需 3-way merge
+- **多版本 LRU snapshot** — 每个 path 保留 4 个历史版本，全局 32 path / 32 MiB 预算，recovery 命中率显著提升
+- **Read fusion** — 相同内容重复 record 只提升 MRU，不新增版本（seenLines 自动合并）
+- **Display prefix 静态拒绝** — 模型若将 `10: content` / `10#A3F2:content` / `-  10  content` 当作 body 写回，会在写盘前报 `invalid-patch`
+- **原子写入** — temp file + rename，保留 mode / symlink / hardlink 语义，中断不会留下半截文件
+
+以上能力均为“内部化”——wire format 完全不变，模型接口无感。
 
 ## Wire Format（新格式）
 

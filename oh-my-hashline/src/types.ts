@@ -126,6 +126,13 @@ export interface Snapshot {
   tag: string;
   /** 模型看过的行号集合（seen-line guard） */
   seenLines: Set<number>;
+  /**
+   * 逐行 context hash（可选，record 时自动计算）。
+   * lineHashes[i] = hash(lines[i-1] + lines[i] + lines[i+1])（6 hex）
+   * 长度与 content.split("\n") 一致。
+   * 用途：stale 分支的逐行校验兜底——若编辑涉及行的 hash 在 current 中仍能找到→可安全应用，无需 3-way merge。
+   */
+  lineHashes?: string[];
   /** 记录时间 */
   recordedAt: number;
 }
@@ -138,6 +145,8 @@ export interface SnapshotStore {
   resolve(path: string, tag: string): Snapshot | undefined;
   /** 获取指定文件的最新快照 */
   latest(path: string): Snapshot | undefined;
+  /** 获取指定文件的所有快照（newest-first，用于 recovery 逐个尝试）*/
+  versions(path: string): Snapshot[];
   /** 标记行为已见 */
   markSeen(path: string, tag: string, lines: number[]): void;
 }
@@ -170,7 +179,8 @@ export type PatchError =
   | { type: "unseen-line"; path: string; line: number; hint: string }
   | { type: "parse-error"; message: string }
   | { type: "apply-error"; path: string; message: string }
-  | { type: "noop-loop"; path: string; count: number; hint: string };
+  | { type: "noop-loop"; path: string; count: number; hint: string }
+  | { type: "invalid-patch"; path: string; line: string; reason: string; hint: string };
 
 // ── 向后兼容（旧 chunk-hash 格式） ───────────────────────────────────────
 

@@ -13,14 +13,14 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { chunkFile, formatChunkWithLineNumbers } from "../../src/chunker.ts";
+import { chunkFile } from "../../src/chunker.ts";
 import { parsePatch, buildPatchPromptExample, buildLegacyPatchPromptExample } from "../../src/parser.ts";
-import { applyPatchV2, applyLegacyPatch, writePatchResult } from "../../src/applier.ts";
+import { applyPatchV2, applyLegacyPatch, writePatchResultAtomic } from "../../src/applier.ts";
 import { computeTag } from "../../src/hash.ts";
 import { InMemorySnapshotStore } from "../../src/snapshots.ts";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
-import type { SnapshotStore } from "../../src/types.ts";
+import type { ChunkedFile, SnapshotStore } from "../../src/types.ts";
 
 /** 全局 session 级快照存储 */
 let snapshotStore: InMemorySnapshotStore | null = null;
@@ -49,11 +49,12 @@ export default function (pi: ExtensionAPI) {
       type: "object" as const,
       properties: {
         file_path: { type: "string", description: "要分块的文件路径（相对于 cwd 或绝对路径）" },
-        show_content: { type: "boolean", description: "是否在结果中包含每个 chunk 的代码内容（默认 false）" },
+        show_content: { type: "string", enum: ["tag", "summary", "detail"], description: "输出模式: tag=仅TAG索引, summary=结构大纲(无内容), detail=chunk头+首行预览" },
       },
       required: ["file_path"],
     },
-    async execute(_toolCallId, params: { file_path: string; show_content?: boolean }, _signal, _onUpdate, ctx) {
+    async execute(_toolCallId, _params: Record<string, unknown>, _signal, _onUpdate, ctx) {
+      const params = _params as { file_path: string; show_content?: "tag" | "summary" | "detail" };
       const filePath = resolve(ctx.cwd, params.file_path);
 
       if (!existsSync(filePath)) {
@@ -63,40 +64,50 @@ export default function (pi: ExtensionAPI) {
       const content = readFileSync(filePath, "utf-8");
       const chunked = chunkFile(filePath, content);
 
-      // 记录快照并标记所有行为已见
+      // 记录快照；只有 detail 模式才标记行为已见（可编辑）
       const store = getSnapshotStore();
-      const allLines = new Set<number>();
       const totalLines = content.split("\n").length;
-      for (let i = 1; i <= totalLines; i++) allLines.add(i);
-      store.record(params.file_path, content, allLines);
-
-      // 计算行号宽度
-      const maxLineNumWidth = String(totalLines).length;
+      const showMode = params.show_content ?? "tag";
+      const showContent = showMode === "detail";
+      const seenLines = showContent
+        ? (() => { const s = new Set<number>(); for (let i = 1; i <= totalLines; i++) s.add(i); return s; })()
+        : new Set<number>();
+      store.record(params.file_path, content, seenLines);
 
       const chunkSummary = chunked.chunks.map(c => ({
         hash: c.hash,
         lines: `${c.startLine}-${c.endLine}`,
         granularity: c.granularity,
         symbol: c.symbolName ?? "(匿名)",
-        ...(params.show_content ? { content: formatChunkWithLineNumbers(c, maxLineNumWidth) } : {}),
       }));
 
-      const text = [
-        `文件: ${params.file_path}`,
-        `TAG: ${chunked.tag}`,
-        `整文件 hash: ${chunked.fileHash}`,
-        `分块粒度: ${chunked.granularity}`,
-        `chunk 数量: ${chunked.chunks.length}`,
-        `行数: ${totalLines}`,
-        ``,
-        `使用方式: [${params.file_path}#${chunked.tag}]`,
-        ``,
-        `chunks:`,
-        ...chunkSummary.map(c =>
-          `  L${c.lines} (${c.granularity}) ${c.symbol}` +
-          (params.show_content ? `\n${(c as any).content}` : "")
-        ),
-      ].join("\n");
+      // ── 输出模式 ──────────────────────────────────────────────────────
+      const granularityLabel = ({ function: "函数级", toplevel: "顶层级", "fixed-lines": "固定行" } as const)[chunked.granularity];
+
+      const text = showMode === "tag"
+        ? [
+            `[${params.file_path}#${chunked.tag}]`,
+            `${totalLines} 行 · ${chunked.chunks.length} chunks · ${granularityLabel}`,
+            ``,
+            `⚠ tag 模式：文件已索引但未展示内容，不可直接编辑。`,
+            `如需编辑，请使用 show_content="detail" 重新调用。`,
+            `如需查看结构大纲，请使用 show_content="summary"。`,
+          ].join("\n")
+
+        : showMode === "summary"
+        ? formatSummary(chunked, params.file_path, totalLines, granularityLabel)
+
+        : [  // detail 模式
+            `[${params.file_path}#${chunked.tag}]  ${totalLines} 行 · ${chunked.chunks.length} chunks · ${granularityLabel}`,
+            ``,
+            ...chunked.chunks.map(c => {
+              const firstLine = c.content.split("\n")[0] ?? "";
+              const numWidth = String(totalLines).length;
+              const lineLabel = `${String(c.startLine).padStart(numWidth)}`;
+              const symbol = c.symbolName ?? "(匿名)";
+              return `L${c.startLine}-${c.endLine}  ${symbol.padEnd(20)}  ${lineLabel}:${firstLine}`;
+            }),
+          ].join("\n");
 
       return {
         content: [{ type: "text", text }],
@@ -108,6 +119,7 @@ export default function (pi: ExtensionAPI) {
           chunkCount: chunked.chunks.length,
           totalLines,
           chunks: chunkSummary,
+          showMode,
         },
       };
     },
@@ -168,15 +180,11 @@ export default function (pi: ExtensionAPI) {
           snapshots: store,
           enforceSeenLines: true,
           enableRecovery: true,
+          dryRun: params.dry_run ?? false,
         });
 
         if (!result.ok) {
           throw new Error(formatPatchError(result.error));
-        }
-
-        if (params.dry_run) {
-          // dry_run 模式不实际写盘（applyPatchV2 已经写了...）
-          // TODO: applyPatchV2 应该支持 dry_run 参数
         }
 
         const summary = result.sections.map(s =>
@@ -233,7 +241,8 @@ export default function (pi: ExtensionAPI) {
       }
 
       if (!params.dry_run) {
-        writePatchResult(filePath, result.newContent);
+        // 原子写入：temp + rename，避免中断时留下半截文件
+        await writePatchResultAtomic(filePath, result.newContent);
       }
 
       const lines = result.newContent.split("\n").length;
@@ -428,6 +437,8 @@ function formatPatchError(e: import("../../src/types.ts").PatchError): string {
       return `应用错误 [${e.path}]: ${e.message}`;
     case "noop-loop":
       return `无效循环 [${e.path}]: ${e.hint}`;
+    case "invalid-patch":
+      return `[E_INVALID_PATCH] 补丁内容非法 [${e.path}]: ${e.reason}\n${e.hint}`;
   }
 }
 
@@ -446,4 +457,84 @@ function formatLegacyPatchError(e: import("../../src/types.ts").LegacyPatchError
     default:
       return `应用错误: ${JSON.stringify(e)}`;
   }
+}
+
+// ── Summary 格式化 ─────────────────────────────────────────────────────────
+
+/** 根据首行内容推断 chunk 类型标签 */
+function inferChunkType(firstLine: string, symbolName?: string): string {
+  const t = firstLine.trim();
+  if (symbolName === "constructor") return "构造函数";
+  if (/^(export\s+)?(default\s+)?function\b/.test(t)) return "函数";
+  if (/^(export\s+)?(default\s+)?class\b/.test(t)) return "类";
+  if (/^(export\s+)?(default\s+)?interface\b/.test(t)) return "接口";
+  if (/^(export\s+)?type\b/.test(t)) return "类型";
+  if (/^(export\s+)?(const|let|var)\s/.test(t)) return "变量";
+  if (/^import\s/.test(t)) return "导入";
+  if (symbolName) return "成员";
+  return "其他";
+}
+
+/** 生成带边框的结构大纲 */
+function formatSummary(
+  chunked: ChunkedFile,
+  filePath: string,
+  totalLines: number,
+  granularityLabel: string,
+): string {
+  // 按类型分组，保留原顺序
+  const groups = new Map<string, typeof chunked.chunks>();
+  const order: string[] = [];
+  for (const c of chunked.chunks) {
+    const firstLine = c.content.split("\n")[0] ?? "";
+    const type = inferChunkType(firstLine, c.symbolName);
+    if (!groups.has(type)) {
+      order.push(type);
+      groups.set(type, []);
+    }
+    groups.get(type)!.push(c);
+  }
+
+  const numWidth = String(totalLines).length;
+  const maxNameWidth = Math.min(
+    40,
+    Math.max(
+      ...chunked.chunks.map(c => (c.symbolName ?? "(匿名)").length),
+      12,
+    ),
+  );
+
+  // 计算边框宽度
+  const boxWidth = Math.max(
+    50,
+    maxNameWidth + 6 + numWidth * 2 + 4,
+    filePath.length + 20,
+  );
+
+  const header = `[${filePath}#${chunked.tag}]`;
+  const meta = `${totalLines} 行 · ${chunked.chunks.length} chunks · ${granularityLabel}`;
+
+  const lines: string[] = [
+    `┌${`─`.repeat(boxWidth - 2)}┐`,
+    `│ ${header.padEnd(boxWidth - 4)} │`,
+    `│ ${meta.padEnd(boxWidth - 4)} │`,
+  ];
+
+  for (const type of order) {
+    const group = groups.get(type)!;
+
+    lines.push(`├${`─`.repeat(boxWidth - 2)}┤`);
+    lines.push(`│ ${type} (${group.length})`.padEnd(boxWidth - 1) + `│`);
+
+    for (const c of group) {
+      const symbol = c.symbolName ?? "(匿名)";
+      const lineRange = `L${c.startLine}-${c.endLine}`;
+      const padded = symbol.padEnd(maxNameWidth);
+      lines.push(`│   ${padded}  ${lineRange}`.padEnd(boxWidth - 1) + `│`);
+    }
+  }
+
+  lines.push(`└${`─`.repeat(boxWidth - 2)}┘`);
+
+  return lines.join("\n");
 }
