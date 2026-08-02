@@ -203,8 +203,7 @@ export function createManageTodoListTool(
         const first = result.content[0];
         return new Text(
           first && "text" in first ? first.text : "",
-          0,
-          0,
+          0, 0,
         );
       }
 
@@ -213,35 +212,79 @@ export function createManageTodoListTool(
       }
 
       const todos = details.todos;
-      const completed = todos.filter((t) => t.status === "completed").length;
+      const completed = todos.filter(t => t.status === "completed").length;
+      const inProgress = todos.filter(t => t.status === "in-progress").length;
       const total = todos.length;
+      const allDone = total > 0 && completed === total;
 
       if (total === 0) {
         return new Text(theme.fg("dim", "暂无 todo"), 0, 0);
       }
 
-      let text =
-        theme.fg("success", "✓ ") +
-        theme.fg("muted", `${completed}/${total} 完成`);
+      // ── 标题行 ──
+      let text: string;
+      if (allDone) {
+        text = theme.fg("success", "✓ ") + theme.bold("全部完成 ")
+          + theme.fg("muted", `· ${total} 项`);
+      } else if (inProgress > 0) {
+        text = theme.fg("warning", "▶ ") + theme.fg("muted", `执行中 ${completed}/${total}`);
+      } else {
+        text = theme.fg("accent", "📋 ") + theme.fg("muted", `任务规划 · ${total} 项`);
+      }
 
+      // ── 进度条（折叠/展开都显示） ──
+      const barWidth = 10;
+      const ratio = completed / total;
+      const filled = Math.round(ratio * barWidth);
+      const bar = theme.fg("success", "█".repeat(filled))
+        + theme.fg("dim", "░".repeat(barWidth - filled));
+      text += `· ${bar} ${theme.fg("dim", `${Math.round(ratio * 100)}%`)}`;
+
+      // ── 展开模式：显示完整列表 ──
       if (expanded) {
         for (const todo of todos) {
           const iconChar = STATUS_ICONS[todo.status] ?? "?";
-          const icon =
-            todo.status === "completed"
-              ? theme.fg("success", iconChar)
-              : todo.status === "in-progress"
-                ? theme.fg("warning", iconChar)
-                : theme.fg("dim", iconChar);
+          let icon: string;
+          let title: string;
 
-          const title =
-            todo.status === "completed"
-              ? theme.fg("dim", theme.strikethrough(todo.title))
-              : todo.status === "in-progress"
-                ? theme.fg("warning", todo.title)
-                : theme.fg("muted", todo.title);
+          switch (todo.status) {
+            case "completed":
+              icon = theme.fg("success", iconChar);
+              title = theme.fg("dim", theme.strikethrough(todo.title));
+              break;
+            case "in-progress":
+              icon = theme.fg("warning", iconChar);
+              title = theme.bold(theme.fg("warning", todo.title));
+              break;
+            default:
+              icon = theme.fg("dim", iconChar);
+              title = theme.fg("muted", todo.title);
+          }
 
           text += `\n  ${icon} ${theme.fg("accent", `${todo.id}.`)} ${title}`;
+
+          // 当前执行项显示 description
+          if (todo.status === "in-progress" && todo.description) {
+            const desc = todo.description.length > 50
+              ? todo.description.slice(0, 50) + "…"
+              : todo.description;
+            text += `\n    ${theme.fg("dim", "⎿ " + desc)}`;
+          }
+        }
+      } else {
+        // 折叠模式：显示统计摘要
+        const notStarted = total - completed - inProgress;
+        const parts: string[] = [];
+        if (inProgress > 0) parts.push(`${inProgress} 进行中`);
+        if (notStarted > 0) parts.push(`${notStarted} 待开始`);
+        if (parts.length > 0) {
+          text += `\n  ${theme.fg("dim", parts.join(" · "))}`;
+        }
+        if (total > 3) {
+          const current = todos.find(t => t.status === "in-progress");
+          if (current) {
+            text += `\n  ${theme.fg("dim", "当前: " + current.title)}`;
+          }
         }
       }
 

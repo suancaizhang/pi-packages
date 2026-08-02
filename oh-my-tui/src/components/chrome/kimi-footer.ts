@@ -2,7 +2,7 @@
  * KimiFooterComponent — 单行状态栏（优化版）。
  *
  * 所有状态信息合并为一行，路径只显示当前文件夹名。
- * 格式: ✦ model  ·  folder  ·  branch  ·  ████░░░░ N%  ·  $cost  ·  tip
+ * 格式: ✦ model  ·  folder  ·  branch  ·  ████░░░░ N% 消耗token/窗口  ·  tip
  * 扩展状态另起行显示。
  */
 
@@ -120,13 +120,13 @@ export class KimiFooterComponent implements Component {
 
   invalidate(): void {}
 
-  /** 渲染紧凑的 10 格进度条 */
-  /** 渲染紧凑的 10 格进度条：填充 ▰，空白 ▱ */
+  /** 渲染紧凑的 10 格进度条：填充 ▰，空白 ▱。按阈值着色：> 50% 黄，> 80% 红。 */
   private renderProgressBar(percent: number, _fillChar: string, _emptyChar: string): string {
     const total = 10;
     const filled = Math.round((percent / 100) * total);
     const empty = total - filled;
-    return "▰".repeat(filled) + "▱".repeat(empty);
+    const barColor = percent > 80 ? "error" : percent > 50 ? "warning" : "textDim";
+    return chalk.hex(currentTheme.palette[barColor])("▰".repeat(filled) + "▱".repeat(empty));
   }
 
   render(width: number): string[] {
@@ -174,17 +174,22 @@ export class KimiFooterComponent implements Component {
       parts.push({ text: ` ${sep} ${styled}`, width: 1 + sepWidth + 1 + visibleWidth(styled) });
     }
 
-    // Context usage — 进度条 + 百分比
+    // Context usage — 进度条 + 百分比 + 消耗token/窗口
     const sessionCtx = this.getContextUsage?.();
     const ctxPercent = sessionCtx?.percent ?? this.modelInfo.contextPercent;
     const ctxWindow = sessionCtx?.contextWindow ?? this.modelInfo.contextWindow;
+    const ctxTokens = sessionCtx?.tokens ?? this.modelInfo.contextTokens;
     const hasContextData = ctxPercent !== null && ctxWindow > 0;
     if (hasContextData) {
       const bar = this.renderProgressBar(ctxPercent!, "█", "░");
-      const barStyled = chalk.hex(colors.textDim)(bar);
+      const barStyled = bar;
       const pct = chalk.hex(colors.primary)(`${Math.round(ctxPercent!)}%`);
-      const windowStr = chalk.hex(colors.textMuted)(formatTokens(ctxWindow!));
-      const ctxStr = `${barStyled} ${pct} ${windowStr}`;
+      const tokensStr = ctxTokens !== null && ctxTokens !== undefined
+        ? chalk.hex(colors.primary)(formatTokens(ctxTokens))
+        : "";
+      const windowStr = chalk.hex(colors.primary)(formatTokens(ctxWindow!));
+      const middle = tokensStr ? `${tokensStr}/` : "";
+      const ctxStr = `${barStyled} ${pct} ${middle}${windowStr}`;
       parts.push({ text: ` ${sep} ${ctxStr}`, width: 1 + sepWidth + 1 + visibleWidth(ctxStr) });
     }
 

@@ -32,8 +32,6 @@ export function registerWidgets(pi: ExtensionAPI): WidgetState {
 
     // 初始化执行摘要面板
     state.summaryPanel = new SummaryPanelComponent(() => {
-      return;
-      
       if (!state.activeCtx) return;
       const running = state.summaryPanel?.getCurrentRunning();
       const completed = state.summaryPanel?.getState().completedCount ?? 0;
@@ -49,8 +47,7 @@ export function registerWidgets(pi: ExtensionAPI): WidgetState {
         state.activeCtx.ui.setWorkingMessage("Working…");
       }
     });
-
-    mountSummaryWidget(ctx);
+    // mountSummaryWidget(ctx); // 不在输入框上方展示操作面板
   });
 
   // ── Agent 事件生命周期 ──────────────────────────────────────────────────
@@ -63,7 +60,7 @@ export function registerWidgets(pi: ExtensionAPI): WidgetState {
     if (ctx.mode !== "tui") return;
 
     state.activeCtx = ctx;
-    mountSummaryWidget(ctx);
+    // mountSummaryWidget(ctx); // 不在输入框上方展示操作面板
 
     // 使用 pi 原生低频动画。固定单列宽度，避免布局抖动；
     // requestRender 由 pi 合帧并进行行级差分，不额外刷新流式内容。
@@ -98,16 +95,12 @@ export function registerWidgets(pi: ExtensionAPI): WidgetState {
     state.summaryPanel?.finishAgent();
 
     if (ctx.mode === "tui") {
-      ctx.ui.setWidget("omt:summary", undefined);
-      ctx.ui.setWorkingMessage();
+      // 停止 spinner，但保留折叠摘要面板 3 秒
       ctx.ui.setWorkingIndicator();
-      ctx.ui.notify("操作完成，按 Ctrl+Shift+S 查看摘要面板", "info");
     }
 
     state.activeCtx = undefined;
   });
-
-  // 清理
   pi.on("session_shutdown", () => {
     state.summaryPanel = undefined;
     state.activeCtx = undefined;
