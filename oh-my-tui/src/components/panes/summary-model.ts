@@ -36,6 +36,8 @@ export interface SummaryPanelState {
   completedCount: number;
   /** 去重后的修改文件列表 */
   modifiedFiles: Map<string, DiffStat>;
+  /** Agent 完成时间戳（用于折叠摘要的 3 秒窗口） */
+  doneAt?: number;
 }
 
 // ── 分组输出行类型 ──────────────────────────────────────────────────────────

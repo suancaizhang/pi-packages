@@ -5,7 +5,7 @@
  * - 执行期间显示工具调用状态与操作次数
  * - 连续同类 tool 合并显示（Verb Grouping）
  * - 同文件 Edit 合并 Diffstat
- * - Agent 结束后立即隐藏，完整记录由操作历史 overlay 展示
+ * - Agent 结束后折叠为单行摘要（3 秒后自动消失），完整记录由操作历史 overlay 展示
  *
  * 数据模型和聚合逻辑见 summary-model.ts
  * Overlay 组件见 summary-overlay.ts
@@ -47,7 +47,7 @@ function statusIcon(status: ToolCallStatus): string {
 
 export class SummaryPanelComponent implements Component {
   private state: SummaryPanelState;
-  private renderCache: { width: number; lines: string[] } | undefined;
+  private renderCache: { width: number; lines: string[]; inCollapse?: boolean } | undefined;
   /** 状态变更回调，通知外部（如 WorkingIndicator）状态已更新 */
   private onChange: (() => void) | undefined;
 
@@ -126,11 +126,36 @@ export class SummaryPanelComponent implements Component {
     this.notifyChange();
   }
 
-  /** Agent 结束后隐藏面板；记录仍保留给操作历史 overlay 使用 */
+  /** Agent 结束后进入折叠摘要模式；记录仍保留给操作历史 overlay 使用 */
   finishAgent(): void {
     this.state.phase = "done";
+    this.state.doneAt = Date.now();
     this.renderCache = undefined;
     this.notifyChange();
+  }
+
+  /** 折叠摘要持续时长（默认 3 秒后自动消除） */
+  readonly COLLAPSE_DURATION_MS = 3_000;
+
+  /** 是否处于折叠摘要的展示窗口内 */
+  isInCollapseWindow(): boolean {
+    if (this.state.phase !== "done" || !this.state.doneAt) return false;
+    return Date.now() - this.state.doneAt < this.COLLAPSE_DURATION_MS;
+  }
+
+  /** 获取折叠摘要的单行文本（用于 done 阶段展示） */
+  getCollapsedSummary(): string {
+    const { completedCount, modifiedFiles, records } = this.state;
+    const parts: string[] = [];
+    if (completedCount > 0) {
+      parts.push(`完成 ${completedCount} 次操作`);
+    }
+    if (modifiedFiles.size > 0) {
+      parts.push(`修改 ${modifiedFiles.size} 个文件`);
+    }
+    const errorCount = records.filter(r => r.status === "error").length;
+    if (errorCount > 0) parts.push(`${errorCount} 个错误`);
+    return parts.length > 0 ? parts.join(" · ") : "操作完成";
   }
 
   /** 获取统一的工具调用记录（用于 overlay 面板） */
@@ -188,15 +213,14 @@ export class SummaryPanelComponent implements Component {
 
   render(width: number): string[] {
     const safeWidth = Math.max(1, width);
-    if (this.renderCache?.width === safeWidth) {
+    const inCollapse = this.isInCollapseWindow();
+    // done 阶段的折叠窗口会在 3 秒后过期，缓存需随窗口状态失效
+    if (this.renderCache?.width === safeWidth && (this.state.phase !== "done" || this.renderCache.inCollapse === inCollapse)) {
       return this.renderCache.lines;
     }
-
     const lines: string[] = [];
     const { phase, records, completedCount, modifiedFiles } = this.state;
     const t = currentTheme;
-
-    return []
 
     // ── idle：不显示任何内容 ──
     if (phase === "idle") {
@@ -236,12 +260,23 @@ export class SummaryPanelComponent implements Component {
         }
       }
 
-      this.renderCache = { width: safeWidth, lines };
+      this.renderCache = { width: safeWidth, lines, inCollapse };
       return lines;
     }
 
-    // ── done：执行结束后立即隐藏；完整记录由操作历史 overlay 展示 ──
-    this.renderCache = { width: safeWidth, lines: [] };
+    // ── done：折叠摘要模式（3 秒窗口内显示简约摘要，之后自动消失） ──
+    if (this.isInCollapseWindow()) {
+      const summary = this.getCollapsedSummary();
+      const hasErrors = records.some(r => r.status === "error");
+      const icon = hasErrors ? t.fg("warning", "⚠") : t.fg("success", "✓");
+      const line = ` ${icon} ${t.fg("textDim", summary)}`;
+      lines.push(truncateToWidth(line, safeWidth, "…"));
+      this.renderCache = { width: safeWidth, lines, inCollapse };
+      return lines;
+    }
+
+    // done 窗口已过，隐藏
+    this.renderCache = { width: safeWidth, lines, inCollapse };
     return lines;
   }
 }
